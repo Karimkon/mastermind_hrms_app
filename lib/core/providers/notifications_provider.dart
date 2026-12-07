@@ -93,6 +93,36 @@ class NotificationsNotifier extends AsyncNotifier<NotificationsData> {
   /// rule the web applies when you navigate to the page. The badge is cleared
   /// locally first so it goes at the moment of the tap rather than after the
   /// round trip.
+  /// Settle a single notice.
+  ///
+  /// Opening one to read it is the moment it stops being new. Marking the
+  /// whole area read instead would silently clear notices the person has not
+  /// looked at yet.
+  Future<void> markOneRead(String id) async {
+    final current = state.valueOrNull;
+    if (current == null) return;
+
+    // Optimistic: the row goes un-bold immediately. A phone on a slow
+    // connection should not make somebody wait to see that their own tap
+    // registered.
+    state = AsyncData(NotificationsData(
+      items: current.items
+          .map((n) => n.id == id && !n.read ? n.copyWithRead() : n)
+          .toList(),
+      unreadCount:
+          current.unreadCount > 0 ? current.unreadCount - 1 : 0,
+      areas: current.areas,
+    ));
+
+    try {
+      await ApiService.post(ApiConstants.notificationsRead, data: {'id': id});
+    } catch (_) {
+      // The server did not agree. Refetch rather than leave the screen
+      // claiming something that is not true.
+      await refreshSilently();
+    }
+  }
+
   Future<void> markAreaRead(String area) async {
     final current = state.valueOrNull;
     if (current == null || current.countFor(area) == 0) return;

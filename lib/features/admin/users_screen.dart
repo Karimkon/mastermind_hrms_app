@@ -152,12 +152,16 @@ class _H extends StatelessWidget {
   }
 }
 
-class _UserRow extends StatelessWidget {
+/// A row that can actually do something.
+///
+/// Was a StatelessWidget whose menu called an empty closure, so Edit, Reset
+/// Password and Deactivate all did nothing while looking like real buttons.
+class _UserRow extends ConsumerWidget {
   final Map<String, dynamic> user;
   const _UserRow({required this.user});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final roles = (user['roles'] as List? ?? []).join(', ');
     final status = user['status'] as String? ?? 'active';
     final name = user['name'] as String? ?? '';
@@ -190,12 +194,18 @@ class _UserRow extends StatelessWidget {
                 style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: status == 'active' ? AppColors.success : AppColors.error)),
           )),
           Expanded(child: Text(user['created_at'] as String? ?? '-', style: const TextStyle(fontSize: 12, color: AppColors.textMuted))),
+          // This menu used to be decoration: onSelected was an empty
+          // closure, so Edit, Reset Password and Deactivate all did nothing
+          // at all while looking exactly like working buttons.
           SizedBox(width: 60, child: PopupMenuButton<String>(
-            onSelected: (_) {},
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit')),
-              PopupMenuItem(value: 'reset', child: Text('Reset Password')),
-              PopupMenuItem(value: 'deactivate', child: Text('Deactivate')),
+            onSelected: (action) => _onAction(context, ref, user, action),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              const PopupMenuItem(value: 'reset', child: Text('Reset Password')),
+              PopupMenuItem(
+                value: 'status',
+                child: Text(status == 'active' ? 'Deactivate' : 'Reactivate'),
+              ),
             ],
             child: const Icon(Icons.more_vert_rounded, color: AppColors.textSecondary, size: 18),
           )),
@@ -203,7 +213,305 @@ class _UserRow extends StatelessWidget {
       ),
     );
   }
+
+  void _onAction(BuildContext context, WidgetRef ref, Map<String, dynamic> user, String action) {
+    if (user['id'] is! int) return;
+
+    switch (action) {
+      case 'edit':
+        showDialog(context: context, builder: (_) => _EditUserDialog(user: user));
+        break;
+      case 'reset':
+        showDialog(context: context, builder: (_) => _ResetPasswordDialog(user: user));
+        break;
+      case 'status':
+        _confirmStatusChange(context, ref, user);
+        break;
+    }
+  }
+
+  /// Deactivating somebody's login is asked about first.
+  ///
+  /// It stops them signing in, and on a phone this menu item sits a few
+  /// millimetres from Edit.
+  Future<void> _confirmStatusChange(
+      BuildContext context, WidgetRef ref, Map<String, dynamic> user) async {
+    final active = (user['status'] as String? ?? 'active') == 'active';
+    final name = user['name'] as String? ?? 'this user';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(active ? 'Deactivate $name?' : 'Reactivate $name?'),
+        content: Text(active
+            ? '$name will no longer be able to sign in. Their records stay exactly as they are, and you can turn this back on at any time.'
+            : '$name will be able to sign in again.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: active
+                ? ElevatedButton.styleFrom(backgroundColor: AppColors.error)
+                : null,
+            child: Text(active ? 'Deactivate' : 'Reactivate'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    final ok = await ref
+        .read(adminActionsProvider.notifier)
+        .setUserStatus(user['id'] as int, active ? 'inactive' : 'active');
+
+    if (!context.mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok
+          ? (active ? '$name can no longer sign in.' : '$name can sign in again.')
+          : 'That could not be saved. Please try again.'),
+      backgroundColor: ok ? AppColors.success : AppColors.error,
+    ));
+
+    if (ok) ref.invalidate(adminUsersProvider);
+  }
 }
+
+/// Editing a user: the same fields the browser edits.
+class _EditUserDialog extends ConsumerStatefulWidget {
+  final Map<String, dynamic> user;
+  const _EditUserDialog({required this.user});
+
+  @override
+  ConsumerState<_EditUserDialog> createState() => _EditUserDialogState();
+}
+
+class _EditUserDialogState extends ConsumerState<_EditUserDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _emailCtrl;
+  late String _role;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.user['name'] as String? ?? '');
+    _emailCtrl = TextEditingController(text: widget.user['email'] as String? ?? '');
+    final roles = widget.user['roles'] as List? ?? [];
+    _role = roles.isNotEmpty ? roles.first.toString() : 'employee';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit User', style: TextStyle(fontWeight: FontWeight.w800)),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(labelText: 'Full Name'),
+                validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _emailCtrl,
+                decoration: const InputDecoration(labelText: 'Email'),
+                validator: (v) => v?.trim().isEmpty == true ? 'Required' : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _roleChoices.containsKey(_role) ? _role : 'employee',
+                decoration: const InputDecoration(labelText: 'Role'),
+                items: _roleChoices.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) => setState(() => _role = v ?? 'employee'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(
+          onPressed: _loading ? null : _submit,
+          child: _loading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Save Changes'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _loading = true);
+
+    final ok = await ref.read(adminActionsProvider.notifier).updateUser(
+      widget.user['id'] as int,
+      {
+        'name': _nameCtrl.text.trim(),
+        'email': _emailCtrl.text.trim(),
+        'role': _role,
+      },
+    );
+
+    if (!mounted) return;
+
+    setState(() => _loading = false);
+    Navigator.pop(context);
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok ? 'User updated' : 'That could not be saved. Please try again.'),
+      backgroundColor: ok ? AppColors.success : AppColors.error,
+    ));
+
+    if (ok) ref.invalidate(adminUsersProvider);
+  }
+}
+
+/// Setting a login password for somebody else.
+class _ResetPasswordDialog extends ConsumerStatefulWidget {
+  final Map<String, dynamic> user;
+  const _ResetPasswordDialog({required this.user});
+
+  @override
+  ConsumerState<_ResetPasswordDialog> createState() => _ResetPasswordDialogState();
+}
+
+class _ResetPasswordDialogState extends ConsumerState<_ResetPasswordDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _loading = false;
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.user['name'] as String? ?? 'this user';
+
+    return AlertDialog(
+      title: const Text('Reset Password', style: TextStyle(fontWeight: FontWeight.w800)),
+      content: SizedBox(
+        width: 440,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Set a new password for $name. They will be signed out everywhere, and you will need to tell them what it is.',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _passCtrl,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: 'New password',
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscure
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  ),
+                ),
+                validator: (v) => (v?.length ?? 0) < 8 ? 'At least 8 characters' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _confirmCtrl,
+                obscureText: _obscure,
+                decoration: const InputDecoration(labelText: 'Type it again'),
+                validator: (v) => v != _passCtrl.text ? 'The two do not match' : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ElevatedButton(
+          onPressed: _loading ? null : _submit,
+          child: _loading
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Set Password'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    setState(() => _loading = true);
+
+    final ok = await ref
+        .read(adminActionsProvider.notifier)
+        .resetUserPassword(widget.user['id'] as int, _passCtrl.text);
+
+    if (!mounted) return;
+
+    setState(() => _loading = false);
+    Navigator.pop(context);
+
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(ok
+          ? 'Password set. Their other sessions were signed out.'
+          : 'That could not be saved. Please try again.'),
+      backgroundColor: ok ? AppColors.success : AppColors.error,
+    ));
+  }
+}
+
+/// The roles a user may hold, as the browser lists them.
+const Map<String, String> _roleChoices = {
+  'super-admin': 'Super Admin',
+  'hr-admin': 'HR Admin',
+  'md': 'Managing Director',
+  'payroll-officer': 'Payroll Officer',
+  'recruiter': 'Recruiter',
+  'manager': 'Manager',
+  'account-manager': 'Account Manager',
+  'field-supervisor': 'Field Supervisor',
+  'auditor': 'Auditor',
+  'quality-manager': 'Quality Manager',
+  'ehs-officer': 'EHS Officer',
+  'employee': 'Employee',
+  'client': 'Client',
+  'driver': 'Driver',
+};
 
 class _AddUserDialog extends ConsumerStatefulWidget {
   final WidgetRef ref;

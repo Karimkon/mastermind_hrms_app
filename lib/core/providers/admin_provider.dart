@@ -102,6 +102,32 @@ class AdminActionsNotifier extends Notifier<AsyncValue<void>> {
     }
   }
 
+  /// Set somebody's login password.
+  ///
+  /// The endpoint signs out that account's existing sessions, which is the
+  /// point: a password is reset precisely when somebody else may know it.
+  Future<bool> resetUserPassword(int id, String password) async {
+    state = const AsyncLoading();
+    try {
+      await ApiService.post(
+        '${ApiConstants.adminUsers}/$id/reset-password',
+        data: {'password': password, 'password_confirmation': password},
+      );
+      state = const AsyncData(null);
+      return true;
+    } catch (e) {
+      state = AsyncError(e, StackTrace.current);
+      return false;
+    }
+  }
+
+  /// Deactivate or reactivate a login, without deleting the person.
+  ///
+  /// Deleting a user would take their history with them — who recorded a
+  /// payment, who approved a leave. Status is the reversible answer.
+  Future<bool> setUserStatus(int id, String status) =>
+      updateUser(id, {'status': status});
+
   Future<bool> createDepartment(Map<String, dynamic> data) async {
     state = const AsyncLoading();
     try {

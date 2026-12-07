@@ -12,6 +12,7 @@ import '../../core/navigation/app_nav.dart';
 import '../../core/widgets/ui.dart';
 import 'office_clock_button.dart';
 import '../../core/services/text_safe.dart';
+import '../../widgets/user_avatar.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -102,27 +103,15 @@ class _GreetingCard extends ConsumerWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(2.5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                            width: 1.5),
-                      ),
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Colors.white.withValues(alpha: 0.18),
-                        child: Text(
-                          initialsOf(user.name),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
+                    // Shows the person's photograph, which this header never
+                    // did: it drew initials and nothing else, so a user whose
+                    // picture appeared on their profile saw it vanish on the
+                    // dashboard.
+                    UserAvatar(
+                      imageUrl: user.avatarUrl,
+                      name: user.name,
+                      radius: 24,
+                      ringColor: Colors.white.withValues(alpha: 0.28),
                     ),
                     const SizedBox(width: AppSpace.md),
                     Expanded(

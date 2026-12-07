@@ -141,54 +141,102 @@ class _JobCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // A job title is as long as HR types it, and "CHEFS (Pastry
+                // and Main Kitchen CDP)" ran straight under the status badge.
+                // Bounded and ellipsised, so a long title shortens instead of
+                // colliding with the column beside it.
                 Row(
                   children: [
-                    Text(job.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                    const SizedBox(width: 10),
-                    if (job.referenceNumber != null)
-                      Text('· ${job.referenceNumber}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                    Flexible(
+                      child: Text(
+                        job.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      ),
+                    ),
+                    if (job.referenceNumber != null) ...[
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          '· ${job.referenceNumber}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    if (job.department != null) ...[
-                      const Icon(Icons.corporate_fare_rounded, size: 12, color: AppColors.textSecondary),
-                      const SizedBox(width: 4),
-                      Text(job.department!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                      const SizedBox(width: 12),
+
+                // Wrap, not Row: three facts of unknown length on a phone
+                // need somewhere to go, and "Plot 28A Katula Road, Kampala"
+                // was overrunning the card.
+                LayoutBuilder(
+                  builder: (context, constraints) => Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (job.department != null)
+                        _JobFact(
+                          icon: Icons.corporate_fare_rounded,
+                          label: job.department!,
+                          maxWidth: constraints.maxWidth,
+                        ),
+                      if (job.employmentType != null)
+                        _JobFact(
+                          icon: Icons.schedule_rounded,
+                          label: job.employmentType!.replaceAll('_', ' '),
+                          maxWidth: constraints.maxWidth,
+                        ),
+                      if (job.location != null)
+                        _JobFact(
+                          icon: Icons.location_on_rounded,
+                          label: job.location!,
+                          maxWidth: constraints.maxWidth,
+                        ),
                     ],
-                    if (job.employmentType != null) ...[
-                      const Icon(Icons.schedule_rounded, size: 12, color: AppColors.textSecondary),
-                      const SizedBox(width: 4),
-                      Text(job.employmentType!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                      const SizedBox(width: 12),
-                    ],
-                    if (job.location != null) ...[
-                      const Icon(Icons.location_on_rounded, size: 12, color: AppColors.textSecondary),
-                      const SizedBox(width: 4),
-                      Text(job.location!, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                    ],
-                  ],
+                  ),
                 ),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(12)),
-                child: Text(capitalise(job.status),
-                    style: TextStyle(color: statusFg, fontSize: 11, fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: 8),
-              Text('${job.candidatesCount} candidates',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-              if (job.deadline != null)
-                Text('Deadline: ${job.deadline}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
-            ],
+          const SizedBox(width: 12),
+
+          // Bounded, so this column cannot be pushed into the title beside
+          // it, and right-aligned so the badge keeps its edge.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 118),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(12)),
+                  child: Text(capitalise(job.status),
+                      style: TextStyle(color: statusFg, fontSize: 11, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${job.candidatesCount} candidate${job.candidatesCount == 1 ? '' : 's'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                ),
+                if (job.deadline != null)
+                  Text(
+                    'Closes ${_jobDate(job.deadline!)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(width: 16),
           PopupMenuButton<String>(
@@ -291,4 +339,62 @@ class _CreateJobDialogState extends ConsumerState<_CreateJobDialog> {
       }
     }
   }
+}
+
+/// One icon-and-label fact on a job card.
+class _JobFact extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  /// How wide this fact may be.
+  ///
+  /// A Wrap hands its children unbounded width, so a fixed cap larger than
+  /// the card still overflowed on a phone: the row could not shrink because
+  /// nothing told it how much room there was. The card measures itself and
+  /// passes the real number down.
+  final double maxWidth;
+
+  const _JobFact({required this.icon, required this.label, required this.maxWidth});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 12, color: AppColors.textSecondary),
+        const SizedBox(width: 4),
+        // Capped so one very long address cannot take the whole row.
+        ConstrainedBox(
+          // 16 leaves room for the icon and its gap.
+          constraints: BoxConstraints(maxWidth: (maxWidth - 16).clamp(24.0, 190.0)),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// A deadline a person can read.
+///
+/// The card printed the server's raw value, so a closing date showed as
+/// "2026-11-20T00:00:00.000000Z" on the phone. Anything unparseable is
+/// returned untouched rather than guessed at.
+String _jobDate(String raw) {
+  final parsed = DateTime.tryParse(raw);
+
+  if (parsed == null) return raw;
+
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  final d = parsed.toLocal();
+
+  return '${d.day} ${months[d.month - 1]} ${d.year}';
 }

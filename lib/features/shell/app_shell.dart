@@ -9,6 +9,7 @@ import '../../core/providers/auth_provider.dart';
 import '../../core/providers/notifications_provider.dart';
 import '../../core/models/user_model.dart';
 import '../../core/services/text_safe.dart';
+import '../../core/models/notification_model.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   final Widget child;
@@ -1089,7 +1090,24 @@ class _NotificationsSheet extends ConsumerWidget {
                 constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
                 child: ListView(
                   shrinkWrap: true,
+                  // Tappable: the sheet truncated every message to two
+                  // lines and offered no way to open one, so a notice longer
+                  // than a sentence could not be read at all.
                   children: data.items.take(10).map((n) => ListTile(
+                    onTap: () {
+                      if (!n.read) {
+                        ref.read(notificationsProvider.notifier).markOneRead(n.id);
+                      }
+                      Navigator.pop(context);
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                        ),
+                        builder: (_) => _NotificationDetailSheet(notification: n),
+                      );
+                    },
                     dense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                     leading: Container(
@@ -1169,4 +1187,130 @@ class _NavBadge extends StatelessWidget {
 class _NavSectionHeader {
   final String title;
   const _NavSectionHeader(this.title);
+}
+
+/// One notification, in full.
+///
+/// The list can only ever show a line or two. Anything that matters — why
+/// payroll was returned, which document expires, what the client said — lives
+/// past that, and until now there was no way to reach it on the phone.
+class _NotificationDetailSheet extends ConsumerWidget {
+  final NotificationModel notification;
+
+  const _NotificationDetailSheet({required this.notification});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final when = notification.createdAtUtc;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 16,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.cardBorder,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            Text(
+              notification.title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+
+            Text(
+              notification.timeAgo + (when != null ? ' · ${_stamp(when.toLocal())}' : ''),
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+            ),
+            const SizedBox(height: 14),
+
+            // Scrollable, because a notice can be long and a phone is short.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Text(
+                  notification.body.trim().isEmpty
+                      ? 'This notice has no further detail.'
+                      : notification.body,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
+            Row(
+              children: [
+                if (_destination != null)
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        context.go(_destination!);
+                      },
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                      label: const Text('Open'),
+                    ),
+                  ),
+                if (_destination != null) const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Close'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Where this notice points, if anywhere inside the app.
+  ///
+  /// An absolute URL from the server is for the browser and is ignored here:
+  /// pushing an http link into the router shows a blank screen.
+  String? get _destination {
+    final url = notification.actionUrl;
+
+    if (url != null && url.startsWith('/')) return url;
+
+    return switch (notification.area) {
+      'leave' => '/leaves',
+      'payslips' => '/my-payslips',
+      'attendance' => '/attendance',
+      'pips' => '/performance',
+      'appraisals' => '/appraisals',
+      'documents' => '/my-documents',
+      _ => null,
+    };
+  }
+
+  static String _stamp(DateTime d) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}';
+  }
 }

@@ -28,6 +28,22 @@ class NotificationModel {
 
   bool get read => readAt != null;
 
+  /// The same notice, settled.
+  ///
+  /// Used when somebody opens one: the row un-bolds straight away rather than
+  /// waiting for the server to agree.
+  NotificationModel copyWithRead() => NotificationModel(
+        id: id,
+        type: type,
+        area: area,
+        title: title,
+        body: body,
+        actionUrl: actionUrl,
+        data: data,
+        readAt: readAt ?? DateTime.now().toUtc().toIso8601String(),
+        createdAt: createdAt,
+      );
+
   String get message => body;
 
   /// The instant this was created, read correctly whatever the server sent.
