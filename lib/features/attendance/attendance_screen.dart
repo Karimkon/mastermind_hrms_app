@@ -7,6 +7,7 @@ import '../../core/providers/auth_provider.dart';
 import '../../core/models/attendance_model.dart';
 import '../../core/services/location_disclosure.dart';
 import '../../core/services/text_safe.dart';
+import 'attendance_detail_sheet.dart';
 
 class AttendanceScreen extends ConsumerStatefulWidget {
   const AttendanceScreen({super.key});
@@ -20,10 +21,51 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
   String _selectedMonth = DateFormat('yyyy-MM').format(DateTime.now());
   String _selectedStatus = 'all';
 
+  /// Narrowed to one person, set by opening a record and asking for the rest
+  /// of their month. The API has always accepted employee_id; nothing in the
+  /// app ever sent it.
+  int? _employeeId;
+  String? _employeeName;
+
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// Open one record.
+  void _openRecord(AttendanceModel log, bool canSeeOthers) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => AttendanceDetailSheet(
+        log: log,
+        canSeeOthers: canSeeOthers,
+        onViewPerson: _showOnlyThisPerson,
+      ),
+    );
+  }
+
+  /// Narrow the list to one person.
+  ///
+  /// The month and status filters are deliberately left as they are: somebody
+  /// who has filtered to October and then asks about a person means October
+  /// for that person, not a reset.
+  void _showOnlyThisPerson(AttendanceModel log) {
+    setState(() {
+      _employeeId = log.employeeId;
+      _employeeName = log.employee;
+    });
+  }
+
+  void _clearPersonFilter() {
+    setState(() {
+      _employeeId = null;
+      _employeeName = null;
+    });
   }
 
   // Stable query-string key so FutureProvider.family equality works correctly.
@@ -34,6 +76,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
     ];
     if (_selectedStatus != 'all') parts.add('status=$_selectedStatus');
     if (_searchCtrl.text.isNotEmpty) parts.add('search=${_searchCtrl.text}');
+    if (_employeeId != null) parts.add('employee_id=$_employeeId');
     return parts.join('&');
   }
 
@@ -67,6 +110,41 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                   onStatusChanged: (v) => setState(() => _selectedStatus = v),
                   onSearch: () => setState(() {}),
                 ),
+                // Shown only while the list is narrowed to one person, so
+                // nobody mistakes "Deo's October" for "everybody's October".
+                if (_employeeId != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.infoLight,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.person_search_rounded,
+                            size: 18, color: AppColors.primary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Showing ${_employeeName ?? 'one person'} only',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primary),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _clearPersonFilter,
+                          child: const Text('Show everyone'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 20),
                 listAsync.when(
                   loading: () => const Center(
@@ -75,7 +153,11 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen> {
                           child: CircularProgressIndicator())),
                   error: (e, _) => _ErrorBanner(e.toString()),
                   data: (logs) =>
-                      _AttendanceTable(logs: logs, isAdmin: user.isAdmin || user.isManager),
+                      _AttendanceTable(
+                        logs: logs,
+                        isAdmin: user.isAdmin || user.isManager,
+                        onOpen: (log) => _openRecord(log, user.isAdmin || user.isManager),
+                      ),
                 ),
               ],
             ),
@@ -344,7 +426,13 @@ class _FiltersRow extends StatelessWidget {
 class _AttendanceTable extends StatelessWidget {
   final List<AttendanceModel> logs;
   final bool isAdmin;
-  const _AttendanceTable({required this.logs, required this.isAdmin});
+  final void Function(AttendanceModel log) onOpen;
+
+  const _AttendanceTable({
+    required this.logs,
+    required this.isAdmin,
+    required this.onOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -427,7 +515,8 @@ class _AttendanceTable extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
-          ...logs.map((log) => _AttendanceRow(log: log, isAdmin: isAdmin)),
+          ...logs.map((log) =>
+              _AttendanceRow(log: log, isAdmin: isAdmin, onOpen: () => onOpen(log))),
         ],
       ),
     );
@@ -437,7 +526,13 @@ class _AttendanceTable extends StatelessWidget {
 class _AttendanceRow extends StatelessWidget {
   final AttendanceModel log;
   final bool isAdmin;
-  const _AttendanceRow({required this.log, required this.isAdmin});
+  final VoidCallback onOpen;
+
+  const _AttendanceRow({
+    required this.log,
+    required this.isAdmin,
+    required this.onOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -454,7 +549,13 @@ class _AttendanceRow extends StatelessWidget {
       _ => AppColors.infoLight,
     };
 
-    return Container(
+    // The whole row opens the record. It was not tappable at all, so
+    // everything the server sends about a clock-in — where it happened,
+    // whether that was checked, how far off the person was — was unreachable
+    // on the phone while the browser had shown it all along.
+    return InkWell(
+      onTap: onOpen,
+      child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration:
           const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.cardBorder))),
@@ -513,6 +614,7 @@ class _AttendanceRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
       ),
     );
   }

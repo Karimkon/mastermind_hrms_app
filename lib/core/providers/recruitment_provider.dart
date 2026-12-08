@@ -30,6 +30,19 @@ final jobsProvider = FutureProvider.family<List<JobPostingModel>, String>(
   },
 );
 
+/// One candidate, in full: their details, their interviews, their documents.
+///
+/// The screen's "View Profile" menu item was excluded by its own handler, so
+/// nothing ever called candidatesShow. Errors are rethrown rather than
+/// swallowed into an empty list — a profile that silently shows nothing is
+/// indistinguishable from a candidate with no data.
+final candidateDetailProvider =
+    FutureProvider.family<Map<String, dynamic>, int>((ref, id) async {
+  final res = await ApiService.get('${ApiConstants.recruitmentCandidates}/$id');
+  final body = res.data as Map<String, dynamic>;
+  return Map<String, dynamic>.from(body['data'] as Map);
+});
+
 // Candidates — String param for stable equality.
 final candidatesProvider = FutureProvider.family<List<CandidateModel>, String>(
   (ref, paramsStr) async {

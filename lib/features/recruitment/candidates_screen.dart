@@ -4,6 +4,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/providers/recruitment_provider.dart';
 import '../../core/models/recruitment_model.dart';
 import '../../core/services/text_safe.dart';
+import 'candidate_detail_sheet.dart';
 
 class CandidatesScreen extends ConsumerStatefulWidget {
   const CandidatesScreen({super.key});
@@ -207,10 +208,23 @@ class _CandidateRow extends StatelessWidget {
           )),
           Expanded(child: PopupMenuButton<String>(
             onSelected: (action) async {
-              if (action != 'view') {
-                await ref.read(recruitmentActionsProvider.notifier).updateCandidateStatus(candidate.id, action);
-                ref.invalidate(candidatesProvider);
+              // 'view' used to fall straight through this gate and do
+              // nothing: the one item a recruiter reaches for was the only
+              // one that did not work.
+              if (action == 'view') {
+                showModalBottomSheet(
+                  context: context,
+                  isScrollControlled: true,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                  ),
+                  builder: (_) => CandidateDetailSheet(candidateId: candidate.id),
+                );
+                return;
               }
+
+              await ref.read(recruitmentActionsProvider.notifier).updateCandidateStatus(candidate.id, action);
+              ref.invalidate(candidatesProvider);
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'view', child: Text('View Profile')),
