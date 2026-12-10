@@ -89,17 +89,27 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.3
 
+# The launcher icon is NOT the wordmark.
+#
+# logo.png is the full MASTERMIND lockup at 4.4:1 — right for the header and
+# the login screen, wrong for a square. Centred in an icon it became a thin
+# band with the letters at roughly 3pt on a handset, which is below the size
+# anybody reads. app_icon.png is the monogram built from the same artwork:
+# the swoosh and star over the M that already begins the word.
+#
+# app_icon_foreground.png is smaller again, because Android masks an adaptive
+# icon to a circle or squircle and only the middle ~66% survives.
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/images/logo.png"
+  image_path: "assets/images/app_icon.png"
   remove_alpha_ios: true
   min_sdk_android: 21
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "assets/images/logo.png"
+  adaptive_icon_foreground: "assets/images/app_icon_foreground.png"
   windows:
     generate: true
-    image_path: "assets/images/logo.png"
+    image_path: "assets/images/app_icon.png"
     icon_size: 48
 
 flutter:

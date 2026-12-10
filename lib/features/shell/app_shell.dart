@@ -503,9 +503,22 @@ class _MobileAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       title: Row(
         children: [
-          Image.asset('assets/images/logo.png', height: 24, fit: BoxFit.contain),
+          // Bounded by width as well as height. The wordmark is 4.4:1, so a
+          // height of 24 asks for 106pt — a third of a small phone's bar —
+          // and the title behind it had nothing to shrink against.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 82),
+            child: Image.asset('assets/images/logo.png', height: 24, fit: BoxFit.contain),
+          ),
           const SizedBox(width: 8),
-          Text(_titleFor(location), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          Flexible(
+            child: Text(
+              _titleFor(location),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+          ),
         ],
       ),
       actions: [
